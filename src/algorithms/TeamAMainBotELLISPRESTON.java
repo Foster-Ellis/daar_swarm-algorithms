@@ -10,7 +10,7 @@ import robotsimulator.Brain;
 public class TeamAMainBotELLISPRESTON extends Brain {
     // ---PARAMETERS---//
     private static final double ANGLEPRECISION = 0.01;
-    private static final int FIRE_TIME = 2500;
+    private static final int FIRE_TIME = 250;
 
     private static final int TEAM = 0xBADDAD;
     private static final int FIRE = 0xB52;
@@ -319,17 +319,17 @@ public class TeamAMainBotELLISPRESTON extends Brain {
     }
 
     private double fireDirection() {
-        double right = Math.PI * (0.02 + 0.04 * gen.nextDouble());
-        double downRight = Math.PI * (-0.60 - 0.4 * gen.nextDouble());
-        double down = Math.PI * (0.46 + 0.1 * gen.nextDouble());
+        double right = mirrorAngleY(Math.PI * (0.98 + 0.04 * gen.nextDouble()));
+        double downRight = mirrorAngleY(Math.PI * (0.60 + 0.4 * gen.nextDouble()));
+        double down = mirrorAngleY(Math.PI * (0.46 + 0.1 * gen.nextDouble()));
 
         switch (this.whoAmI) {
             case GAMMA:
                 switch (this.currentCorner) {
                     case Corner.TOP_LEFT:
-                        return mirrorAngleY(right);
-                    case Corner.TOP_RIGHT:
                         return right;
+                    case Corner.TOP_RIGHT:
+                        return mirrorAngleY(right);
                     case Corner.BOTTOM_RIGHT:
                         return mirrorAngleY(right);
                     case Corner.BOTTOM_LEFT:
@@ -339,13 +339,13 @@ public class TeamAMainBotELLISPRESTON extends Brain {
             case BETA:
                 switch (this.currentCorner) {
                     case Corner.TOP_LEFT:
-                        return mirrorAngleY(downRight);
-                    case Corner.TOP_RIGHT:
                         return downRight;
+                    case Corner.TOP_RIGHT:
+                        return mirrorAngleY(downRight);
                     case Corner.BOTTOM_RIGHT:
-                        return mirrorAngleX(downRight);
-                    case Corner.BOTTOM_LEFT:
                         return mirrorAngleX(mirrorAngleY(downRight));
+                    case Corner.BOTTOM_LEFT:
+                        return mirrorAngleX(downRight);
                 }
 
             default: // ALPHA
