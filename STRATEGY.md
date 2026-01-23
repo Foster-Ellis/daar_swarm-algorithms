@@ -13,3 +13,7 @@ Notes on what to do better:
 - IF secondaries truly can't fire, then as recon, find bot position, and then try to move away to get safe, and perhaps find a different enemy
 - WHEN secondaries find an enemy, alert its position and have primaries go towards it so bullets reach
 
+## IDEA
+
+1. Start from camp bot code
+2. If no enemies detected within a certain amount of time, wander and come back

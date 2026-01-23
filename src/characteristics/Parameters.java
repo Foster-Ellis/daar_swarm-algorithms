@@ -22,7 +22,7 @@ public class Parameters {
   //---TEAM-A-PARAMETERS---//
   //-----------------------//
   public static final String teamAName = "KD Runners";
-  public static final String teamAMainBotBrainClassName = "algorithms.BrainCanevas"; //class given by name; is supposed to extends robotsimulator.Brain
+  public static final String teamAMainBotBrainClassName = "algorithms.Combinaison"; //class given by name; is supposed to extends robotsimulator.Brain
   public static final String teamAMainBotAvatar = "avatars/cyclope.png"; //path relative to location of ant build.xml file
   public static final double teamAMainBotRadius = 50, //1 unit = 1mm, body radius
                              teamAMainBotFrontalDetectionRange = 300, //1 unit = 1mm, range of frontal sensor
@@ -40,7 +40,7 @@ public class Parameters {
                              teamAMainBot3InitY = 1200, //1 unit = 1mm, coordinate of central point
                              teamAMainBot3InitHeading = EAST; //clockwise trigonometric unit, according to screen pixel coordinate reference
 
-  public static final String teamASecondaryBotBrainClassName = "algorithms.BrainCanevas"; //class given by name; is supposed to extends robotsimulator.Brain
+  public static final String teamASecondaryBotBrainClassName = "algorithms.Combinaison"; //class given by name; is supposed to extends robotsimulator.Brain
   public static final String teamASecondaryBotAvatar = "avatars/clumpsy.png"; //path relative to location of ant build.xml file
   public static final double teamASecondaryBotRadius = 50, //1 unit = 1mm, body radius
                              teamASecondaryBotFrontalDetectionRange = 500, //1 unit = 1mm, range of frontal sensor
@@ -54,7 +54,7 @@ public class Parameters {
                              teamASecondaryBot2InitX = 500, //1 unit = 1mm, coordinate of central point
                              teamASecondaryBot2InitY = 1200, //1 unit = 1mm, coordinate of central point
                              teamASecondaryBot2InitHeading = EAST; //clockwise trigonometric unit, according to screen pixel coordinate reference
-  
+
   //-----------------------//
   //---TEAM-B-PARAMETERS---//
   //-----------------------//
@@ -91,7 +91,7 @@ public class Parameters {
                              teamBSecondaryBot2InitX = 2500, //1 unit = 1mm, coordinate of central point
                              teamBSecondaryBot2InitY = 1200, //1 unit = 1mm, coordinate of central point
                              teamBSecondaryBot2InitHeading = WEST; //clockwise trigonometric unit, according to screen pixel coordinate reference
-  
+
   //-----------------------//
   //---BULLET-PARAMETERS---//
   //-----------------------//
