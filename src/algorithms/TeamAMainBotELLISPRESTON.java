@@ -7,7 +7,7 @@ import characteristics.IRadarResult;
 import characteristics.Parameters;
 import robotsimulator.Brain;
 
-public class ProjectCampFire extends Brain {
+public class TeamAMainBotELLISPRESTON extends Brain {
     // ---PARAMETERS---//
     private static final double ANGLEPRECISION = 0.01;
     private static final int FIRE_TIME = 2500;
@@ -48,7 +48,7 @@ public class ProjectCampFire extends Brain {
         BOTTOM_RIGHT
     }
 
-    public ProjectCampFire() {
+    public TeamAMainBotELLISPRESTON() {
         super();
         gen = new Random();
     }
@@ -119,7 +119,7 @@ public class ProjectCampFire extends Brain {
             this.transitionState();
         }
 
-        stepTurn(Parameters.Direction.RIGHT);
+        stepTurn(Parameters.Direction.LEFT);
     }
 
     private void turnLeft() {
@@ -127,7 +127,7 @@ public class ProjectCampFire extends Brain {
             this.transitionState();
         }
 
-        stepTurn(Parameters.Direction.LEFT);
+        stepTurn(Parameters.Direction.RIGHT);
     }
 
     private void campMove() {
@@ -212,7 +212,7 @@ public class ProjectCampFire extends Brain {
         switch (this.currentState) {
             case null:
                 this.currentState = State.TURN_RIGHT;
-                this.endTaskDirection = getHeading() + 0.5 * Math.PI;
+                this.endTaskDirection = getHeading() - 0.5 * Math.PI;
                 break;
 
             case State.TURN_RIGHT:
@@ -222,8 +222,8 @@ public class ProjectCampFire extends Brain {
 
             case State.INITIAL_MOVE:
                 this.currentState = State.INITIAL_TURN_LEFT;
-                this.currentCorner = Corner.TOP_RIGHT;
-                this.endTaskDirection = getHeading() - 0.5 * Math.PI;
+                this.currentCorner = Corner.TOP_LEFT;
+                this.endTaskDirection = getHeading() + 0.5 * Math.PI;
                 break;
 
             case State.INITIAL_TURN_LEFT:
@@ -255,7 +255,7 @@ public class ProjectCampFire extends Brain {
             case State.MOVE_TO_NEXT_CORNER:
                 this.currentState = State.TURN_LEFT;
                 this.currentCorner = this.nextCorner();
-                this.endTaskDirection = getHeading() - 0.5 * Math.PI;
+                this.endTaskDirection = getHeading() + 0.5 * Math.PI;
                 break;
 
             case State.TURN_LEFT:
@@ -267,14 +267,14 @@ public class ProjectCampFire extends Brain {
 
     private Corner nextCorner() {
         switch (this.currentCorner) {
-            case Corner.TOP_RIGHT:
-                return Corner.TOP_LEFT;
             case Corner.TOP_LEFT:
-                return Corner.BOTTOM_LEFT;
-            case Corner.BOTTOM_LEFT:
-                return Corner.BOTTOM_RIGHT;
-            default:
                 return Corner.TOP_RIGHT;
+            case Corner.TOP_RIGHT:
+                return Corner.BOTTOM_RIGHT;
+            case Corner.BOTTOM_RIGHT:
+                return Corner.BOTTOM_LEFT;
+            default:
+                return Corner.TOP_LEFT;
         }
     }
 
@@ -282,35 +282,35 @@ public class ProjectCampFire extends Brain {
         switch (this.whoAmI) {
             case GAMMA:
                 switch (this.currentCorner) {
-                    case Corner.TOP_RIGHT:
-                        return 1900;
                     case Corner.TOP_LEFT:
-                        return 1800;
-                    case Corner.BOTTOM_LEFT:
                         return 1900;
+                    case Corner.TOP_RIGHT:
+                        return 1800;
                     case Corner.BOTTOM_RIGHT:
+                        return 1900;
+                    case Corner.BOTTOM_LEFT:
                         return 1800;
                 }
 
             case BETA:
                 switch (this.currentCorner) {
-                    case Corner.TOP_RIGHT:
-                        return 2200;
                     case Corner.TOP_LEFT:
-                        return 1400;
-                    case Corner.BOTTOM_LEFT:
                         return 2200;
+                    case Corner.TOP_RIGHT:
+                        return 1400;
                     case Corner.BOTTOM_RIGHT:
+                        return 2200;
+                    case Corner.BOTTOM_LEFT:
                         return 1400;
                 }
 
             default:
                 switch (this.currentCorner) {
-                    case Corner.TOP_RIGHT:
-                        return 2700;
                     case Corner.TOP_LEFT:
+                        return 2700;
+                    case Corner.TOP_RIGHT:
                         return 1100;
-                    case Corner.BOTTOM_LEFT:
+                    case Corner.BOTTOM_RIGHT:
                         return 2700;
                     default:
                         return 1100;
@@ -319,42 +319,42 @@ public class ProjectCampFire extends Brain {
     }
 
     private double fireDirection() {
-        double left = Math.PI * (0.98 + 0.04 * gen.nextDouble());
-        double downLeft = Math.PI * (0.60 + 0.4 * gen.nextDouble());
+        double right = Math.PI * (0.02 + 0.04 * gen.nextDouble());
+        double downRight = Math.PI * (-0.60 - 0.4 * gen.nextDouble());
         double down = Math.PI * (0.46 + 0.1 * gen.nextDouble());
 
         switch (this.whoAmI) {
             case GAMMA:
                 switch (this.currentCorner) {
-                    case Corner.TOP_RIGHT:
-                        return left;
                     case Corner.TOP_LEFT:
-                        return mirrorAngleY(left);
-                    case Corner.BOTTOM_LEFT:
-                        return mirrorAngleY(left);
+                        return mirrorAngleY(right);
+                    case Corner.TOP_RIGHT:
+                        return right;
                     case Corner.BOTTOM_RIGHT:
-                        return left;
+                        return mirrorAngleY(right);
+                    case Corner.BOTTOM_LEFT:
+                        return right;
                 }
 
             case BETA:
                 switch (this.currentCorner) {
-                    case Corner.TOP_RIGHT:
-                        return downLeft;
                     case Corner.TOP_LEFT:
-                        return mirrorAngleY(downLeft);
-                    case Corner.BOTTOM_LEFT:
-                        return mirrorAngleX(mirrorAngleY(downLeft));
+                        return mirrorAngleY(downRight);
+                    case Corner.TOP_RIGHT:
+                        return downRight;
                     case Corner.BOTTOM_RIGHT:
-                        return mirrorAngleX(downLeft);
+                        return mirrorAngleX(downRight);
+                    case Corner.BOTTOM_LEFT:
+                        return mirrorAngleX(mirrorAngleY(downRight));
                 }
 
             default: // ALPHA
                 switch (this.currentCorner) {
-                    case Corner.TOP_RIGHT:
-                        return down;
                     case Corner.TOP_LEFT:
                         return down;
-                    case Corner.BOTTOM_LEFT:
+                    case Corner.TOP_RIGHT:
+                        return down;
+                    case Corner.BOTTOM_RIGHT:
                         return mirrorAngleX(down);
                     default:
                         return mirrorAngleX(down);

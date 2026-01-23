@@ -2,8 +2,8 @@ package algorithms;
 
 import robotsimulator.Brain;
 
-public class DoNothing extends Brain {
-    public DoNothing() {
+public class TeamASecondaryBotELLISPRESTON extends Brain {
+    public TeamBSecondaryBotELLISPRESTON() {
         super();
     }
 
