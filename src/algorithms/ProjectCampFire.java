@@ -1,178 +1,380 @@
-/* ******************************************************
- * Simovies - Eurobot 2015 Robomovies Simulator.
- * Copyright (C) 2014 <Binh-Minh.Bui-Xuan@ens-lyon.org>.
- * GPL version>=3 <http://www.gnu.org/licenses/>.
- * $Id: algorithms/CampFire.java 2014-11-04 buixuan.
- * ******************************************************/
 package algorithms;
 
 import java.util.ArrayList;
 import java.util.Random;
 
-import robotsimulator.Brain;
-import characteristics.IFrontSensorResult;
 import characteristics.IRadarResult;
 import characteristics.Parameters;
+import robotsimulator.Brain;
 
 public class ProjectCampFire extends Brain {
-  private static final int TEAM = 0xBADDAD;
-  private static final int FIRE = 0xB52;
-  private static final int OVER = 0xC00010FF;
+    // ---PARAMETERS---//
+    private static final double ANGLEPRECISION = 0.01;
+    private static final int FIRE_TIME = 2500;
 
-  private static final int ALPHA = 0x1EADDA;
-  private static final int BETA = 0x5EC0;
-  private static final int GAMMA = 0x333;
+    private static final int TEAM = 0xBADDAD;
+    private static final int FIRE = 0xB52;
+    private static final int OVER = 0xC00010FF;
 
-  private boolean turnTask, turnRight, endMove, taskOne;
-  private int moveCountdown; // Time until moving to next corner if no enemies spotted
-  private static final int WANDER_TIME = 100; // Time to wander before returning
-  private double myX, myY;
-  private int whoAmI;
-  private double endTaskDirection;
-  private int endTaskCounter, id, latence;
-  private static IFrontSensorResult.Types WALL = IFrontSensorResult.Types.WALL;
-  private Random gen;
+    private static final int ALPHA = 0x1EADDA;
+    private static final int BETA = 0x5EC0;
+    private static final int GAMMA = 0x333;
 
-  public ProjectCampFire() {
-    super();
-    gen = new Random();
-  }
+    private static final int TIME_BEFORE_MOVE = 1000; // Time to stay in one corner
 
-  public void activate() {
-    latence = -1;
-    turnTask = true;
-    endMove = false;
-    taskOne = true;
-    moveCountdown = 0;
-    endTaskDirection = getHeading() + 0.5 * Math.PI;
+    private double myX, myY;
+    private int whoAmI;
+    private State currentState;
+    private Corner currentCorner;
+    private int endTaskCounter;
+    private double endTaskDirection;
+    private int latence;
+    private Random gen;
 
-    // ODOMETRY CODE
-    whoAmI = GAMMA;
-    for (IRadarResult o : detectRadar())
-      if (isSameDirection(o.getObjectDirection(), Parameters.NORTH)) {
-        whoAmI = ALPHA;
-      }
-    for (IRadarResult o : detectRadar())
-      if (isSameDirection(o.getObjectDirection(), Parameters.SOUTH) && whoAmI != GAMMA) {
-        whoAmI = BETA;
-      }
-    if (whoAmI == GAMMA) {
-      myX = Parameters.teamAMainBot1InitX;
-      myY = Parameters.teamAMainBot1InitY;
-    } else {
-      myX = Parameters.teamAMainBot2InitX;
-      myY = Parameters.teamAMainBot2InitY;
-    }
-    if (whoAmI == ALPHA) {
-      myX = Parameters.teamAMainBot3InitX;
-      myY = Parameters.teamAMainBot3InitY;
+    enum State {
+        TURN_RIGHT,
+        INITIAL_MOVE,
+        INITIAL_TURN_LEFT,
+        INITIAL_CORNER_ADJUST,
+        FIRE,
+        MOVE_TO_NEXT_CORNER,
+        TURN_LEFT,
     }
 
-    stepTurn(Parameters.Direction.RIGHT);
-    sendLogMessage("Rocking and rolling.");
-  }
+    enum Corner {
+        TOP_RIGHT,
+        TOP_LEFT,
+        BOTTOM_LEFT,
+        BOTTOM_RIGHT
+    }
 
-  public void step() {
-    if (getHealth() <= 0) {
-      sendLogMessage("I'm dead.");
-      return;
+    public ProjectCampFire() {
+        super();
+        gen = new Random();
     }
-    if (endMove) {
-      sendLogMessage("Camping point. Task one complete.");
-      campFire();
-      return;
-    }
-    if (turnTask) {
-      if (isHeading(endTaskDirection)) {
-        turnTask = false;
-        if (taskOne)
-          endTaskCounter = 700;
-        else if (id == 1)
-          endTaskCounter = 400;
-        else
-          endTaskCounter = 250;
-        move();
-      } else {
-        if (taskOne)
-          stepTurn(Parameters.Direction.RIGHT);
-        else
-          stepTurn(Parameters.Direction.LEFT);
-      }
-      return;
-    }
-    if (endTaskCounter > 0) {
-      endTaskCounter--;
-      move();
-      return;
-    } else {
-      if (taskOne)
-        taskOne = false;
-      else {
-        endMove = true;
-        return;
-      }
-      id = 0;
-      ArrayList<IRadarResult> radarResults = detectRadar();
-      for (IRadarResult r : radarResults)
-        if (r.getObjectType() == IRadarResult.Types.TeamMainBot ||
-            r.getObjectType() == IRadarResult.Types.TeamSecondaryBot)
-          id++;
-      if (id == 2)
-        id = 3;
-      else if (id == 3)
-        id = 2;
-      if (id == 3) {
-        endMove = true;
-      } else {
-        turnTask = true;
-        endTaskDirection = getHeading() - 0.5 * Math.PI;
-        stepTurn(Parameters.Direction.LEFT);
-      }
-      return;
-    }
-  }
 
-  private void campFire() {
-    ArrayList<IRadarResult> radarResults = detectRadar();
-    int enemyFighters = 0, enemyPatrols = 0;
-    double enemyDirection = 0;
-    for (IRadarResult r : radarResults) {
-      if (r.getObjectType() == IRadarResult.Types.OpponentMainBot) {
-        double enemyX = myX + r.getObjectDistance() * Math.cos(r.getObjectDirection());
-        double enemyY = myY + r.getObjectDistance() * Math.sin(r.getObjectDirection());
+    public void activate() {
+        this.latence = -1;
 
-        broadcast(whoAmI + ":" + TEAM + ":" + FIRE + ":" + enemyX + ":" + enemyY + ":" + OVER);
-        enemyFighters++;
-        enemyDirection = r.getObjectDirection();
-        continue;
-      }
-      if (r.getObjectType() == IRadarResult.Types.OpponentSecondaryBot) {
-        if (enemyFighters == 0) {
-          enemyDirection = r.getObjectDirection();
+        // ODOMETRY CODE
+        this.whoAmI = GAMMA;
+        for (IRadarResult o : detectRadar()) {
+            if (isSameDirection(o.getObjectDirection(), Parameters.NORTH)) {
+                this.whoAmI = ALPHA;
+            }
         }
-        enemyPatrols++;
-      }
+        for (IRadarResult o : detectRadar()) {
+            if (isSameDirection(o.getObjectDirection(), Parameters.SOUTH) && this.whoAmI != GAMMA) {
+                this.whoAmI = BETA;
+            }
+        }
+        if (this.whoAmI == GAMMA) {
+            this.myX = Parameters.teamAMainBot1InitX;
+            this.myY = Parameters.teamAMainBot1InitY;
+        } else {
+            this.myX = Parameters.teamAMainBot2InitX;
+            this.myY = Parameters.teamAMainBot2InitY;
+        }
+        if (this.whoAmI == ALPHA) {
+            this.myX = Parameters.teamAMainBot3InitX;
+            this.myY = Parameters.teamAMainBot3InitY;
+        }
+
+        stepTurn(Parameters.Direction.RIGHT);
+        this.transitionState();
+        this.endTaskCounter = 700;
+        sendLogMessage("Rocking and rolling as " + this.whoAmI + ".");
     }
-    if (latence < 0) {
-      if (enemyFighters + enemyPatrols == 0) {
-        if (id == 1)
-          fire(Math.PI * (0.98 + 0.04 * gen.nextDouble()));
-        if (id == 2)
-          fire(Math.PI * (0.60 + 0.4 * gen.nextDouble()));
-        if (id == 3)
-          fire(Math.PI * (0.60 + 0.2 * gen.nextDouble()));
-        latence = 21;
-        return;
-      }
-      fire(enemyDirection);
-      latence = 21;
-      return;
-    } else
-      latence--;
 
-  }
+    public void step() {
+        // sendLogMessage("DEBUG - currentState " + this.currentState + ", endTaskCounter " + this.endTaskCounter);
 
-  private boolean isHeading(double dir) {
-    return Math.abs(Math.sin(getHeading() - dir)) < Parameters.teamBSecondaryBotStepTurnAngle;
-  }
+        switch (this.currentState) {
+            case State.TURN_RIGHT:
+                this.turnRight();
+                return;
+            case State.INITIAL_MOVE:
+                this.campMove();
+                return;
+            case State.INITIAL_TURN_LEFT:
+                this.turnLeft();
+                return;
+            case State.INITIAL_CORNER_ADJUST:
+                this.initialCornerAdjust();
+                return;
+            case State.FIRE:
+                this.campFire();
+                return;
+            case State.MOVE_TO_NEXT_CORNER:
+                this.campMove();
+                return;
+            case State.TURN_LEFT:
+                this.turnLeft();
+                return;
+        }
+    }
+
+    private void turnRight() {
+        if (isHeading(endTaskDirection)) {
+            this.transitionState();
+        }
+
+        stepTurn(Parameters.Direction.RIGHT);
+    }
+
+    private void turnLeft() {
+        if (isHeading(endTaskDirection)) {
+            this.transitionState();
+        }
+
+        stepTurn(Parameters.Direction.LEFT);
+    }
+
+    private void campMove() {
+        if (this.endTaskCounter <= 0) {
+            this.transitionState();
+        }
+
+        move();
+        this.endTaskCounter--;
+    }
+
+    private void initialCornerAdjust() {
+        if (this.endTaskCounter <= 0) {
+            this.transitionState();
+        }
+
+        move();
+        this.endTaskCounter--;
+    }
+
+    private void campFire() {
+        if (this.endTaskCounter <= 0) {
+            this.transitionState();
+        }
+
+        ArrayList<IRadarResult> radarResults = detectRadar();
+        int enemyFighters = 0, enemyPatrols = 0;
+        double enemyDirection = 0;
+        for (IRadarResult r : radarResults) {
+            if (r.getObjectType() == IRadarResult.Types.OpponentMainBot) {
+                sendLogMessage("Firing at enemy main bot.");
+                double enemyX = myX + r.getObjectDistance() * Math.cos(r.getObjectDirection());
+                double enemyY = myY + r.getObjectDistance() * Math.sin(r.getObjectDirection());
+
+                broadcast(whoAmI + ":" + TEAM + ":" + FIRE + ":" + enemyX + ":" + enemyY + ":" + OVER);
+                enemyFighters++;
+                enemyDirection = r.getObjectDirection();
+                continue;
+            } else if (r.getObjectType() == IRadarResult.Types.OpponentSecondaryBot) {
+                sendLogMessage("Firing at enemy secondary bot.");
+                if (enemyFighters == 0) {
+                    enemyDirection = r.getObjectDirection();
+                }
+                enemyPatrols++;
+            }
+        }
+
+        if (this.latence < 0) {
+            if (enemyFighters + enemyPatrols == 0) {
+                if (this.whoAmI == GAMMA) {
+                    double dir = this.fireDirection();
+                    sendLogMessage("GAMMA firing in direction " + dir);
+                    fire(dir);
+                } if (this.whoAmI == BETA) {
+                    double dir = this.fireDirection();
+                    sendLogMessage("BETA firing in direction " + dir);
+                    fire(dir);
+                } if (this.whoAmI == ALPHA) {
+                    double dir = this.fireDirection();
+                    sendLogMessage("ALPHA firing in direction " + dir);
+                    fire(dir);
+                }
+                latence = 21;
+                return;
+            }
+            sendLogMessage("Firing at enemy in direction " + enemyDirection);
+            fire(enemyDirection);
+            this.latence = 21;
+            return;
+        } else {
+            this.latence--;
+        }
+
+        this.endTaskCounter--;
+    }
+
+    private void transitionState() {
+        // For each possible current state, set:
+        // - the next state
+        // - the end condition for the next state
+
+        switch (this.currentState) {
+            case null:
+                this.currentState = State.TURN_RIGHT;
+                this.endTaskDirection = getHeading() + 0.5 * Math.PI;
+                break;
+
+            case State.TURN_RIGHT:
+                this.currentState = State.INITIAL_MOVE;
+                this.endTaskCounter = 700;
+                break;
+
+            case State.INITIAL_MOVE:
+                this.currentState = State.INITIAL_TURN_LEFT;
+                this.currentCorner = Corner.TOP_RIGHT;
+                this.endTaskDirection = getHeading() - 0.5 * Math.PI;
+                break;
+
+            case State.INITIAL_TURN_LEFT:
+                this.currentState = State.INITIAL_CORNER_ADJUST;
+
+                switch (this.whoAmI) {
+                    case GAMMA:
+                        this.endTaskCounter = 400;
+                        break;
+                    case BETA:
+                        this.endTaskCounter = 250;
+                        break;
+                    case ALPHA:
+                        this.endTaskCounter = 0;
+                        break;
+                }
+                break;
+
+            case State.INITIAL_CORNER_ADJUST:
+                this.currentState = State.FIRE;
+                this.endTaskCounter = FIRE_TIME;
+                break;
+
+            case State.FIRE:
+                this.currentState = State.MOVE_TO_NEXT_CORNER;
+                this.endTaskCounter = this.cornerMoveCounter();
+                break;
+
+            case State.MOVE_TO_NEXT_CORNER:
+                this.currentState = State.TURN_LEFT;
+                this.currentCorner = this.nextCorner();
+                this.endTaskDirection = getHeading() - 0.5 * Math.PI;
+                break;
+
+            case State.TURN_LEFT:
+                this.currentState = State.FIRE;
+                this.endTaskCounter = FIRE_TIME;
+                break;
+        }
+    }
+
+    private Corner nextCorner() {
+        switch (this.currentCorner) {
+            case Corner.TOP_RIGHT:
+                return Corner.TOP_LEFT;
+            case Corner.TOP_LEFT:
+                return Corner.BOTTOM_LEFT;
+            case Corner.BOTTOM_LEFT:
+                return Corner.BOTTOM_RIGHT;
+            default:
+                return Corner.TOP_RIGHT;
+        }
+    }
+
+    private int cornerMoveCounter() {
+        switch (this.whoAmI) {
+            case GAMMA:
+                switch (this.currentCorner) {
+                    case Corner.TOP_RIGHT:
+                        return 1900;
+                    case Corner.TOP_LEFT:
+                        return 1800;
+                    case Corner.BOTTOM_LEFT:
+                        return 1900;
+                    case Corner.BOTTOM_RIGHT:
+                        return 1800;
+                }
+
+            case BETA:
+                switch (this.currentCorner) {
+                    case Corner.TOP_RIGHT:
+                        return 2200;
+                    case Corner.TOP_LEFT:
+                        return 1400;
+                    case Corner.BOTTOM_LEFT:
+                        return 2200;
+                    case Corner.BOTTOM_RIGHT:
+                        return 1400;
+                }
+
+            default:
+                switch (this.currentCorner) {
+                    case Corner.TOP_RIGHT:
+                        return 2700;
+                    case Corner.TOP_LEFT:
+                        return 1100;
+                    case Corner.BOTTOM_LEFT:
+                        return 2700;
+                    default:
+                        return 1100;
+                }
+        }
+    }
+
+    private double fireDirection() {
+        double left = Math.PI * (0.98 + 0.04 * gen.nextDouble());
+        double downLeft = Math.PI * (0.60 + 0.4 * gen.nextDouble());
+        double down = Math.PI * (0.46 + 0.1 * gen.nextDouble());
+
+        switch (this.whoAmI) {
+            case GAMMA:
+                switch (this.currentCorner) {
+                    case Corner.TOP_RIGHT:
+                        return left;
+                    case Corner.TOP_LEFT:
+                        return mirrorAngleY(left);
+                    case Corner.BOTTOM_LEFT:
+                        return mirrorAngleY(left);
+                    case Corner.BOTTOM_RIGHT:
+                        return left;
+                }
+
+            case BETA:
+                switch (this.currentCorner) {
+                    case Corner.TOP_RIGHT:
+                        return downLeft;
+                    case Corner.TOP_LEFT:
+                        return mirrorAngleY(downLeft);
+                    case Corner.BOTTOM_LEFT:
+                        return mirrorAngleX(mirrorAngleY(downLeft));
+                    case Corner.BOTTOM_RIGHT:
+                        return mirrorAngleX(downLeft);
+                }
+
+            default: // ALPHA
+                switch (this.currentCorner) {
+                    case Corner.TOP_RIGHT:
+                        return down;
+                    case Corner.TOP_LEFT:
+                        return down;
+                    case Corner.BOTTOM_LEFT:
+                        return mirrorAngleX(down);
+                    default:
+                        return mirrorAngleX(down);
+                }
+        }
+    }
+
+    private static double mirrorAngleY(double angle) {
+        return Math.PI - angle;
+    }
+
+    private static double mirrorAngleX(double angle) {
+        return (2 * Math.PI) - angle;
+    }
+
+    private boolean isHeading(double dir) {
+        return Math.abs(Math.sin(getHeading() - dir)) < Parameters.teamBSecondaryBotStepTurnAngle;
+    }
+
+    private boolean isSameDirection(double dir1, double dir2) {
+        return Math.abs(dir1 - dir2) < ANGLEPRECISION;
+    }
 }
