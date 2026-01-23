@@ -16,4 +16,5 @@ Notes on what to do better:
 ## IDEA
 
 1. Start from camp bot code
-2. If no enemies detected within a certain amount of time, wander and come back
+2. If no enemies detected within a certain amount of time, turn and move to next corner
+3. All robots communicate about when an enemy is spotted by any of them

@@ -15,7 +15,19 @@ import characteristics.IRadarResult;
 import characteristics.Parameters;
 
 public class ProjectCampFire extends Brain {
+  private static final int TEAM = 0xBADDAD;
+  private static final int FIRE = 0xB52;
+  private static final int OVER = 0xC00010FF;
+
+  private static final int ALPHA = 0x1EADDA;
+  private static final int BETA = 0x5EC0;
+  private static final int GAMMA = 0x333;
+
   private boolean turnTask, turnRight, endMove, taskOne;
+  private int moveCountdown; // Time until moving to next corner if no enemies spotted
+  private static final int WANDER_TIME = 100; // Time to wander before returning
+  private double myX, myY;
+  private int whoAmI;
   private double endTaskDirection;
   private int endTaskCounter, id, latence;
   private static IFrontSensorResult.Types WALL = IFrontSensorResult.Types.WALL;
@@ -31,7 +43,31 @@ public class ProjectCampFire extends Brain {
     turnTask = true;
     endMove = false;
     taskOne = true;
+    moveCountdown = 0;
     endTaskDirection = getHeading() + 0.5 * Math.PI;
+
+    // ODOMETRY CODE
+    whoAmI = GAMMA;
+    for (IRadarResult o : detectRadar())
+      if (isSameDirection(o.getObjectDirection(), Parameters.NORTH)) {
+        whoAmI = ALPHA;
+      }
+    for (IRadarResult o : detectRadar())
+      if (isSameDirection(o.getObjectDirection(), Parameters.SOUTH) && whoAmI != GAMMA) {
+        whoAmI = BETA;
+      }
+    if (whoAmI == GAMMA) {
+      myX = Parameters.teamAMainBot1InitX;
+      myY = Parameters.teamAMainBot1InitY;
+    } else {
+      myX = Parameters.teamAMainBot2InitX;
+      myY = Parameters.teamAMainBot2InitY;
+    }
+    if (whoAmI == ALPHA) {
+      myX = Parameters.teamAMainBot3InitX;
+      myY = Parameters.teamAMainBot3InitY;
+    }
+
     stepTurn(Parameters.Direction.RIGHT);
     sendLogMessage("Rocking and rolling.");
   }
@@ -102,13 +138,18 @@ public class ProjectCampFire extends Brain {
     double enemyDirection = 0;
     for (IRadarResult r : radarResults) {
       if (r.getObjectType() == IRadarResult.Types.OpponentMainBot) {
+        double enemyX = myX + r.getObjectDistance() * Math.cos(r.getObjectDirection());
+        double enemyY = myY + r.getObjectDistance() * Math.sin(r.getObjectDirection());
+
+        broadcast(whoAmI + ":" + TEAM + ":" + FIRE + ":" + enemyX + ":" + enemyY + ":" + OVER);
         enemyFighters++;
         enemyDirection = r.getObjectDirection();
         continue;
       }
       if (r.getObjectType() == IRadarResult.Types.OpponentSecondaryBot) {
-        if (enemyFighters == 0)
+        if (enemyFighters == 0) {
           enemyDirection = r.getObjectDirection();
+        }
         enemyPatrols++;
       }
     }
