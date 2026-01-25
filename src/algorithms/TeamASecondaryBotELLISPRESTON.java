@@ -7,7 +7,7 @@ import characteristics.IRadarResult;
 import characteristics.Parameters;
 import robotsimulator.Brain;
 
-public class TeamAsecondaryTest extends Brain {
+public class TeamASecondaryBotELLISPRESTON extends Brain {
     private static final double ANGLEPRECISION = 0.01;
     private static final int BROADCAST_COOLDOWN = 20;
     private static final int POS_BROADCAST_INTERVAL = 20;
@@ -59,7 +59,7 @@ public class TeamAsecondaryTest extends Brain {
     private State lastState;
     private int lastStatusTick;
 
-    public TeamAsecondaryTest() {
+    public TeamASecondaryBotELLISPRESTON() {
         super();
     }
 

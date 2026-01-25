@@ -7,7 +7,7 @@ import characteristics.IRadarResult;
 import characteristics.Parameters;
 import robotsimulator.Brain;
 
-public class TeamAMainBotELLISPRESTON extends Brain {
+public class TeamAMainBot extends Brain {
     // ---PARAMETERS---//
     private static final double ANGLEPRECISION = 0.01;
     private static final int FIRE_TIME = 250;
@@ -48,7 +48,7 @@ public class TeamAMainBotELLISPRESTON extends Brain {
         BOTTOM_RIGHT
     }
 
-    public TeamAMainBotELLISPRESTON() {
+    public TeamAMainBot() {
         super();
         gen = new Random();
     }
