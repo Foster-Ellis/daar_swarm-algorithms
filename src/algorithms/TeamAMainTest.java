@@ -20,11 +20,17 @@ public class TeamAMainTest extends Brain {
     private static final double SELF_BULLET_IGNORE_DIST = 300.0;
     private static final double FRIENDLY_FIRE_CONE = 0.45;
     private static final double FRIENDLY_FIRE_MAX_DIST = 1400.0;
+    private static final double FRIENDLY_FIRE_CLEARANCE = 80.0;
+    private static final int STUCK_TICKS = 12;
+    private static final int UNSTUCK_TURN_TICKS = 22;
+    private static final int UNSTUCK_MOVE_TICKS = 10;
+    private static final double SCOUT_DIR_EPS = 0.5;
 
     private static final double MAX_FIRE_RANGE = 1000.0;
     private static final double MAX_CHASE_RANGE = 1500.0;
-    private static final double MAIN_BEHIND_BUFFER = 120.0;
+    private static final double MAIN_BEHIND_BUFFER = 250.0;
     private static final int SECONDARY_STALE_TICKS = 20;
+    private static final double SCOUT_LANE_SPLIT_Y = 1000.0;
 
     private static final int ALPHA = 0x1EADDA;
     private static final int BETA = 0x5EC0;
@@ -39,7 +45,8 @@ public class TeamAMainTest extends Brain {
         CHASE,
         AIM,
         FIRE,
-        DODGE
+        DODGE,
+        UNSTUCK
     }
 
     private static class EnemyPing {
@@ -59,13 +66,30 @@ public class TeamAMainTest extends Brain {
     private boolean hasTarget;
     private EnemyPing lastPing;
     private EnemyPing prevPing;
+    private Double lastScoutFireX;
+    private Double lastScoutFireY;
+    private int lastScoutFireTick;
     private int dodgeRemaining;
     private int localBroadcastCooldown;
-    private Double secondaryFrontX;
-    private int secondaryFrontTick;
+    private Double scoutTopX;
+    private int scoutTopTick;
+    private boolean scoutTopEast;
+    private Double scoutBottomX;
+    private int scoutBottomTick;
+    private boolean scoutBottomEast;
+    private Double scoutAnyX;
+    private int scoutAnyTick;
+    private boolean scoutAnyEast;
+    private boolean patrolEast;
     private State state;
     private State lastState;
     private int bypassTicks;
+    private boolean bypassTurnRight;
+    private int stuckTicks;
+    private int unstuckRemaining;
+    private boolean unstuckTurnRight;
+    private double lastX;
+    private double lastY;
     private int lastStatusTick;
 
     public TeamAMainTest() {
@@ -80,11 +104,28 @@ public class TeamAMainTest extends Brain {
         this.hasTarget = false;
         this.lastPing = null;
         this.prevPing = null;
+        this.lastScoutFireX = null;
+        this.lastScoutFireY = null;
+        this.lastScoutFireTick = -1;
         this.dodgeRemaining = 0;
         this.localBroadcastCooldown = 0;
-        this.secondaryFrontX = null;
-        this.secondaryFrontTick = -1;
+        this.scoutTopX = null;
+        this.scoutTopTick = -1;
+        this.scoutTopEast = true;
+        this.scoutBottomX = null;
+        this.scoutBottomTick = -1;
+        this.scoutBottomEast = true;
+        this.scoutAnyX = null;
+        this.scoutAnyTick = -1;
+        this.scoutAnyEast = true;
+        this.patrolEast = true;
         this.bypassTicks = 0;
+        this.bypassTurnRight = true;
+        this.stuckTicks = 0;
+        this.unstuckRemaining = 0;
+        this.unstuckTurnRight = true;
+        this.lastX = this.myX;
+        this.lastY = this.myY;
         this.lastStatusTick = -50;
 
         this.whoAmI = GAMMA;
@@ -127,12 +168,23 @@ public class TeamAMainTest extends Brain {
             this.localBroadcastCooldown--;
         }
 
+        double dx = this.myX - this.lastX;
+        double dy = this.myY - this.lastY;
+        boolean noProgress = Math.hypot(dx, dy) < 0.1;
+        this.lastX = this.myX;
+        this.lastY = this.myY;
+
         readMessages();
-        if (this.secondaryFrontTick >= 0 && (this.tick - this.secondaryFrontTick) > SECONDARY_STALE_TICKS) {
-            this.secondaryFrontX = null;
-            this.secondaryFrontTick = -1;
-        }
+        expireStaleScouts();
         tryLocalTarget();
+
+        if (this.unstuckRemaining > 0) {
+            setState(State.UNSTUCK);
+            unstuckStep();
+            this.unstuckRemaining--;
+            logStatusEvery(25);
+            return;
+        }
 
         if (detectIncomingBullet()) {
             this.dodgeRemaining = DODGE_TICKS;
@@ -145,7 +197,8 @@ public class TeamAMainTest extends Brain {
             return;
         }
 
-        if (this.hasTarget && (this.tick - this.lastEnemyTick) <= ENEMY_STALE_TICKS) {
+        boolean hasFreshTarget = this.hasTarget && (this.tick - this.lastEnemyTick) <= ENEMY_STALE_TICKS;
+        if (hasFreshTarget) {
             double[] aim = getPredictedTarget();
             double dist = Math.hypot(aim[0] - this.myX, aim[1] - this.myY);
             if (dist > MAX_FIRE_RANGE && dist <= MAX_CHASE_RANGE) {
@@ -163,8 +216,54 @@ public class TeamAMainTest extends Brain {
             this.hasTarget = false;
         }
 
-        moveToLaneThenEast();
+        if (shouldStartUnstuck(noProgress)) {
+            setState(State.UNSTUCK);
+            unstuckStep();
+            this.unstuckRemaining--;
+            logStatusEvery(25);
+            return;
+        }
+
+        moveToLaneThenPatrol();
         logStatusEvery(25);
+    }
+
+    private boolean shouldStartUnstuck(boolean noProgress) {
+        if (this.hasTarget && (this.tick - this.lastEnemyTick) <= ENEMY_STALE_TICKS) {
+            return false;
+        }
+        if (!(this.state == State.MOVE_EAST || this.state == State.LANE_ALIGN || this.state == State.CHASE)) {
+            this.stuckTicks = 0;
+            return false;
+        }
+        if (!isBlockedFront()) {
+            this.stuckTicks = 0;
+            return false;
+        }
+        if (noProgress) {
+            this.stuckTicks++;
+        } else {
+            this.stuckTicks = 0;
+        }
+        if (this.stuckTicks >= STUCK_TICKS) {
+            this.stuckTicks = 0;
+            this.unstuckRemaining = UNSTUCK_TURN_TICKS + UNSTUCK_MOVE_TICKS;
+            this.unstuckTurnRight = !this.unstuckTurnRight;
+            return true;
+        }
+        return false;
+    }
+
+    private void unstuckStep() {
+        if (this.unstuckRemaining > UNSTUCK_MOVE_TICKS) {
+            stepTurn(this.unstuckTurnRight ? Parameters.Direction.RIGHT : Parameters.Direction.LEFT);
+            return;
+        }
+        if (isBlockedFront()) {
+            stepTurn(this.unstuckTurnRight ? Parameters.Direction.RIGHT : Parameters.Direction.LEFT);
+            return;
+        }
+        moveForward();
     }
 
     private void readMessages() {
@@ -186,19 +285,92 @@ public class TeamAMainTest extends Brain {
                         continue;
                     }
                     updateEnemyPing(x, y, msgTick);
+                    if (parts.length >= 7) {
+                        double scoutX = Double.parseDouble(parts[5]);
+                        double scoutY = Double.parseDouble(parts[6]);
+                        this.lastScoutFireX = scoutX;
+                        this.lastScoutFireY = scoutY;
+                        this.lastScoutFireTick = msgTick;
+                    }
                 } catch (NumberFormatException ignored) {
                 }
             } else if (MSG_POS.equals(parts[0])) {
                 try {
                     double x = Double.parseDouble(parts[2]);
-                    int msgTick = Integer.parseInt(parts[3]);
-                    if (this.secondaryFrontX == null || x > this.secondaryFrontX) {
-                        this.secondaryFrontX = x;
+                    Double y = null;
+                    int msgTick;
+                    if (parts.length >= 5) {
+                        y = Double.parseDouble(parts[3]);
+                        msgTick = Integer.parseInt(parts[4]);
+                    } else {
+                        msgTick = Integer.parseInt(parts[3]);
                     }
-                    this.secondaryFrontTick = msgTick;
+                    updateScoutPosition(x, y, msgTick);
                 } catch (NumberFormatException ignored) {
                 }
             }
+        }
+    }
+
+    private void updateScoutPosition(double x, Double y, int msgTick) {
+        if (y == null) {
+            if (msgTick >= this.scoutAnyTick) {
+                if (this.scoutAnyX != null) {
+                    if (x > this.scoutAnyX + SCOUT_DIR_EPS) {
+                        this.scoutAnyEast = true;
+                    } else if (x < this.scoutAnyX - SCOUT_DIR_EPS) {
+                        this.scoutAnyEast = false;
+                    }
+                }
+                this.scoutAnyX = x;
+                this.scoutAnyTick = msgTick;
+            }
+            return;
+        }
+        if (y <= SCOUT_LANE_SPLIT_Y) {
+            if (msgTick >= this.scoutTopTick) {
+                if (this.scoutTopX != null) {
+                    if (x > this.scoutTopX + SCOUT_DIR_EPS) {
+                        this.scoutTopEast = true;
+                    } else if (x < this.scoutTopX - SCOUT_DIR_EPS) {
+                        this.scoutTopEast = false;
+                    }
+                }
+                this.scoutTopX = x;
+                this.scoutTopTick = msgTick;
+            }
+        } else {
+            if (msgTick >= this.scoutBottomTick) {
+                if (this.scoutBottomX != null) {
+                    if (x > this.scoutBottomX + SCOUT_DIR_EPS) {
+                        this.scoutBottomEast = true;
+                    } else if (x < this.scoutBottomX - SCOUT_DIR_EPS) {
+                        this.scoutBottomEast = false;
+                    }
+                }
+                this.scoutBottomX = x;
+                this.scoutBottomTick = msgTick;
+            }
+        }
+    }
+
+    private void expireStaleScouts() {
+        if (this.scoutTopTick >= 0 && (this.tick - this.scoutTopTick) > SECONDARY_STALE_TICKS) {
+            this.scoutTopX = null;
+            this.scoutTopTick = -1;
+        }
+        if (this.scoutBottomTick >= 0 && (this.tick - this.scoutBottomTick) > SECONDARY_STALE_TICKS) {
+            this.scoutBottomX = null;
+            this.scoutBottomTick = -1;
+        }
+        if (this.scoutAnyTick >= 0 && (this.tick - this.scoutAnyTick) > SECONDARY_STALE_TICKS) {
+            this.scoutAnyX = null;
+            this.scoutAnyTick = -1;
+        }
+        if (this.lastScoutFireTick >= 0 && (this.tick - this.lastScoutFireTick) > SECONDARY_STALE_TICKS) {
+            this.lastScoutFireX = null;
+            this.lastScoutFireY = null;
+            this.lastScoutFireTick = -1;
         }
     }
 
@@ -291,7 +463,12 @@ public class TeamAMainTest extends Brain {
             stepTurn(diff > 0 ? Parameters.Direction.RIGHT : Parameters.Direction.LEFT);
             return;
         }
-        if (isTeammateInLineOfFire(desiredDir)) {
+        double targetDist = Math.hypot(x - this.myX, y - this.myY);
+        if (isTeammateInLineOfFire(desiredDir, targetDist)) {
+            setState(State.AIM);
+            return;
+        }
+        if (isScoutInLineOfFire(desiredDir, targetDist)) {
             setState(State.AIM);
             return;
         }
@@ -325,7 +502,7 @@ public class TeamAMainTest extends Brain {
         return new double[] { px, py };
     }
 
-    private void moveToLaneThenEast() {
+    private void moveToLaneThenPatrol() {
         if (Math.abs(this.myY - this.targetLaneY) > Parameters.teamAMainBotSpeed) {
             setState(State.LANE_ALIGN);
             moveToward(this.myX, this.targetLaneY);
@@ -334,13 +511,26 @@ public class TeamAMainTest extends Brain {
         if (Math.abs(this.myY - this.targetLaneY) > 0) {
             this.myY = this.targetLaneY;
         }
+        Double frontX = getFrontScoutForLane();
+        if (frontX != null) {
+            boolean scoutEast = getScoutDirForLane();
+            this.patrolEast = scoutEast;
+            double desiredX = scoutEast ? (frontX - MAIN_BEHIND_BUFFER) : (frontX + MAIN_BEHIND_BUFFER);
+            if (Math.abs(this.myX - desiredX) <= Parameters.teamAMainBotSpeed) {
+                setState(State.MOVE_EAST);
+                return;
+            }
+            setState(State.MOVE_EAST);
+            moveToward(desiredX, this.targetLaneY);
+            return;
+        }
         setState(State.MOVE_EAST);
-        moveEast();
+        movePatrol();
     }
 
     private void moveTowardTarget(double x, double y) {
         if (!canAdvancePastSecondaries(x)) {
-            moveToLaneThenEast();
+            moveToLaneThenPatrol();
             return;
         }
         moveToward(x, y);
@@ -360,13 +550,19 @@ public class TeamAMainTest extends Brain {
         moveForward();
     }
 
-    private void moveEast() {
-        if (!canAdvancePastSecondaries(this.myX + 1)) {
-            return;
-        }
-        double diff = angleDiff(getHeading(), Parameters.EAST);
+    private void movePatrol() {
+        double desiredDir = this.patrolEast ? Parameters.EAST : Parameters.WEST;
+        double diff = angleDiff(getHeading(), desiredDir);
         if (Math.abs(diff) > ANGLEPRECISION) {
             stepTurn(diff > 0 ? Parameters.Direction.RIGHT : Parameters.Direction.LEFT);
+            return;
+        }
+        if (detectFront().getObjectType() == IFrontSensorResult.Types.WALL) {
+            this.patrolEast = !this.patrolEast;
+            return;
+        }
+        double desiredX = this.myX + Parameters.teamAMainBotSpeed * Math.cos(getHeading());
+        if (!canAdvancePastSecondaries(desiredX)) {
             return;
         }
         if (isBlockedFront()) {
@@ -383,20 +579,106 @@ public class TeamAMainTest extends Brain {
     }
 
     private boolean canAdvancePastSecondaries(double desiredX) {
-        if (this.secondaryFrontX == null) {
+        boolean movingEast = desiredX >= this.myX;
+        Double frontX = getFrontScoutForLane();
+        if (frontX == null) {
             return true;
         }
-        if (this.tick - this.secondaryFrontTick > SECONDARY_STALE_TICKS) {
+        if (movingEast) {
+            if (frontX < this.myX) {
+                return true;
+            }
+            return desiredX <= (frontX - MAIN_BEHIND_BUFFER);
+        }
+        if (frontX > this.myX) {
             return true;
         }
-        return desiredX <= (this.secondaryFrontX - MAIN_BEHIND_BUFFER);
+        return desiredX >= (frontX + MAIN_BEHIND_BUFFER);
+    }
+
+    private Double getFrontScoutForLane() {
+        Double top = this.scoutTopX;
+        Double bottom = this.scoutBottomX;
+        Double any = this.scoutAnyX;
+        if (this.targetLaneY <= 750) {
+            if (top != null) {
+                return top;
+            }
+            if (any != null) {
+                return any;
+            }
+            return bottom;
+        }
+        if (this.targetLaneY >= 1250) {
+            if (bottom != null) {
+                return bottom;
+            }
+            if (any != null) {
+                return any;
+            }
+            return top;
+        }
+        if (top != null && bottom != null) {
+            return Math.min(top, bottom);
+        }
+        if (top != null) {
+            return top;
+        }
+        if (bottom != null) {
+            return bottom;
+        }
+        return any;
+    }
+
+    private boolean getScoutDirForLane() {
+        Double top = this.scoutTopX;
+        Double bottom = this.scoutBottomX;
+        Double any = this.scoutAnyX;
+        if (this.targetLaneY <= 750) {
+            if (top != null) {
+                return this.scoutTopEast;
+            }
+            if (any != null) {
+                return this.scoutAnyEast;
+            }
+            if (bottom != null) {
+                return this.scoutBottomEast;
+            }
+            return this.patrolEast;
+        }
+        if (this.targetLaneY >= 1250) {
+            if (bottom != null) {
+                return this.scoutBottomEast;
+            }
+            if (any != null) {
+                return this.scoutAnyEast;
+            }
+            if (top != null) {
+                return this.scoutTopEast;
+            }
+            return this.patrolEast;
+        }
+        if (top != null && bottom != null) {
+            return top <= bottom ? this.scoutTopEast : this.scoutBottomEast;
+        }
+        if (top != null) {
+            return this.scoutTopEast;
+        }
+        if (bottom != null) {
+            return this.scoutBottomEast;
+        }
+        if (any != null) {
+            return this.scoutAnyEast;
+        }
+        return this.patrolEast;
     }
 
     private void bypassStep() {
         if (this.bypassTicks <= 0) {
             this.bypassTicks = 8;
+            this.bypassTurnRight = !this.bypassTurnRight;
         }
-        stepTurn(Parameters.Direction.RIGHT);
+        stepTurn(this.bypassTurnRight ? Parameters.Direction.RIGHT : Parameters.Direction.LEFT);
         if (detectFront().getObjectType() == IFrontSensorResult.Types.NOTHING) {
             moveForward();
         }
@@ -411,20 +693,57 @@ public class TeamAMainTest extends Brain {
         return t != IFrontSensorResult.Types.BULLET;
     }
 
-    private boolean isTeammateInLineOfFire(double fireDir) {
+    private boolean isTeammateInLineOfFire(double fireDir, double targetDist) {
         ArrayList<IRadarResult> radar = detectRadar();
         for (IRadarResult r : radar) {
             if (r.getObjectType() == IRadarResult.Types.TeamMainBot ||
                 r.getObjectType() == IRadarResult.Types.TeamSecondaryBot) {
                 double angle = r.getObjectDirection();
                 double dist = r.getObjectDistance();
-                if (dist < FRIENDLY_FIRE_MAX_DIST &&
-                    Math.abs(angleDiff(fireDir, angle)) < FRIENDLY_FIRE_CONE) {
+                if (dist >= FRIENDLY_FIRE_MAX_DIST || dist >= targetDist) {
+                    continue;
+                }
+                double off = Math.abs(angleDiff(fireDir, angle));
+                if (off > FRIENDLY_FIRE_CONE) {
+                    continue;
+                }
+                double along = dist * Math.cos(off);
+                if (along <= 0 || along >= targetDist) {
+                    continue;
+                }
+                double lateral = Math.abs(dist * Math.sin(off));
+                if (lateral <= FRIENDLY_FIRE_CLEARANCE) {
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    private boolean isScoutInLineOfFire(double fireDir, double targetDist) {
+        if (this.lastScoutFireX == null || this.lastScoutFireY == null) {
+            return false;
+        }
+        if ((this.tick - this.lastScoutFireTick) > SECONDARY_STALE_TICKS) {
+            return false;
+        }
+        double dx = this.lastScoutFireX - this.myX;
+        double dy = this.lastScoutFireY - this.myY;
+        double dist = Math.hypot(dx, dy);
+        if (dist <= 0 || dist >= targetDist) {
+            return false;
+        }
+        double angle = Math.atan2(dy, dx);
+        double off = Math.abs(angleDiff(fireDir, angle));
+        if (off > FRIENDLY_FIRE_CONE) {
+            return false;
+        }
+        double along = dist * Math.cos(off);
+        if (along <= 0 || along >= targetDist) {
+            return false;
+        }
+        double lateral = Math.abs(dist * Math.sin(off));
+        return lateral <= FRIENDLY_FIRE_CLEARANCE;
     }
 
     private boolean isSameDirection(double dir1, double dir2) {

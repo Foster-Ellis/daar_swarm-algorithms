@@ -18,6 +18,9 @@ public class TeamAsecondaryTest extends Brain {
     private static final double CHASE_MAX_RANGE = 500.0;
     private static final int TARGET_Y_TOP = 500;
     private static final int TARGET_Y_BOTTOM = 1500;
+    private static final int STUCK_TICKS = 12;
+    private static final int UNSTUCK_TURN_TICKS = 18;
+    private static final int UNSTUCK_MOVE_TICKS = 10;
 
     private static final int ROCKY = 0x1EADDA;
     private static final int MARIO = 0x5EC0;
@@ -29,7 +32,8 @@ public class TeamAsecondaryTest extends Brain {
         INIT_MOVE_TO_LANE,
         MOVE_EAST,
         CHASING,
-        MATCH_X
+        MATCH_X,
+        UNSTUCK
     }
 
     private double myX;
@@ -38,6 +42,13 @@ public class TeamAsecondaryTest extends Brain {
     private int tick;
     private int eastMoveTick;
     private int bypassRemaining;
+    private boolean bypassTurnRight;
+    private boolean patrolEast;
+    private int stuckTicks;
+    private int unstuckRemaining;
+    private boolean unstuckTurnRight;
+    private double lastX;
+    private double lastY;
     private int broadcastCooldown;
     private boolean isMoving;
     private boolean chasing;
@@ -56,6 +67,11 @@ public class TeamAsecondaryTest extends Brain {
         this.tick = 0;
         this.eastMoveTick = 0;
         this.bypassRemaining = 0;
+        this.bypassTurnRight = true;
+        this.patrolEast = true;
+        this.stuckTicks = 0;
+        this.unstuckRemaining = 0;
+        this.unstuckTurnRight = true;
         this.broadcastCooldown = 0;
         this.isMoving = false;
 
@@ -73,6 +89,8 @@ public class TeamAsecondaryTest extends Brain {
             this.myX = Parameters.teamASecondaryBot2InitX;
             this.myY = Parameters.teamASecondaryBot2InitY;
         }
+        this.lastX = this.myX;
+        this.lastY = this.myY;
         this.chasing = false;
         this.teammateX = null;
         this.teammateEngaged = false;
@@ -95,6 +113,20 @@ public class TeamAsecondaryTest extends Brain {
             this.isMoving = false;
         }
 
+        double dx = this.myX - this.lastX;
+        double dy = this.myY - this.lastY;
+        boolean noProgress = Math.hypot(dx, dy) < 0.1;
+        this.lastX = this.myX;
+        this.lastY = this.myY;
+
+        if (this.unstuckRemaining > 0) {
+            setState(State.UNSTUCK);
+            unstuckStep();
+            this.unstuckRemaining--;
+            logStatusEvery(25);
+            return;
+        }
+
         readMessages();
         broadcastPositionIfDue();
         if (this.teammateEngaged && this.teammateEngagedTick >= 0 &&
@@ -106,7 +138,7 @@ public class TeamAsecondaryTest extends Brain {
         if (enemy != null) {
             this.chasing = true;
             setState(State.CHASING);
-            broadcast(MSG_ENGAGED + ":" + this.whoAmI + ":" + this.myX + ":" + this.tick);
+            broadcast(MSG_ENGAGED + ":" + this.whoAmI + ":" + this.myX + ":" + this.myY + ":" + this.tick);
             broadcastEnemy(enemy);
             chaseEnemy(enemy);
             logStatusEvery(25);
@@ -114,6 +146,14 @@ public class TeamAsecondaryTest extends Brain {
         }
         if (this.chasing) {
             this.chasing = false;
+        }
+
+        if (shouldStartUnstuck(noProgress)) {
+            setState(State.UNSTUCK);
+            unstuckStep();
+            this.unstuckRemaining--;
+            logStatusEvery(25);
+            return;
         }
 
         int targetY = (this.whoAmI == ROCKY) ? TARGET_Y_TOP : TARGET_Y_BOTTOM;
@@ -133,7 +173,7 @@ public class TeamAsecondaryTest extends Brain {
             return;
         }
         setState(State.MOVE_EAST);
-        moveEast();
+        movePatrol();
         logStatusEvery(25);
     }
 
@@ -143,7 +183,8 @@ public class TeamAsecondaryTest extends Brain {
         }
         double enemyX = this.myX + enemy.getObjectDistance() * Math.cos(enemy.getObjectDirection());
         double enemyY = this.myY + enemy.getObjectDistance() * Math.sin(enemy.getObjectDirection());
-        broadcast(MSG_ENEMY + ":" + this.whoAmI + ":" + enemyX + ":" + enemyY + ":" + this.tick);
+        broadcast(MSG_ENEMY + ":" + this.whoAmI + ":" + enemyX + ":" + enemyY + ":" +
+            this.tick + ":" + this.myX + ":" + this.myY);
         this.broadcastCooldown = BROADCAST_COOLDOWN;
     }
 
@@ -188,7 +229,11 @@ public class TeamAsecondaryTest extends Brain {
                 } catch (NumberFormatException ignored) {
                 }
                 try {
-                    this.teammateEngagedTick = Integer.parseInt(parts[3]);
+                    if (parts.length >= 5) {
+                        this.teammateEngagedTick = Integer.parseInt(parts[4]);
+                    } else {
+                        this.teammateEngagedTick = Integer.parseInt(parts[3]);
+                    }
                 } catch (NumberFormatException ignored) {
                     this.teammateEngagedTick = this.tick;
                 }
@@ -242,10 +287,15 @@ public class TeamAsecondaryTest extends Brain {
         }
     }
 
-    private void moveEast() {
-        double diffToEast = angleDiff(getHeading(), Parameters.EAST);
-        if (Math.abs(diffToEast) > ANGLEPRECISION) {
-            stepTurn(diffToEast > 0 ? Parameters.Direction.RIGHT : Parameters.Direction.LEFT);
+    private void movePatrol() {
+        double desiredDir = this.patrolEast ? Parameters.EAST : Parameters.WEST;
+        double diffToDir = angleDiff(getHeading(), desiredDir);
+        if (Math.abs(diffToDir) > ANGLEPRECISION) {
+            stepTurn(diffToDir > 0 ? Parameters.Direction.RIGHT : Parameters.Direction.LEFT);
+            return;
+        }
+        if (detectFront().getObjectType() == IFrontSensorResult.Types.WALL) {
+            this.patrolEast = !this.patrolEast;
             return;
         }
         int phase = this.eastMoveTick++ % EAST_MOVE_PERIOD;
@@ -264,11 +314,50 @@ public class TeamAsecondaryTest extends Brain {
         }
     }
 
+    private boolean shouldStartUnstuck(boolean noProgress) {
+        if (this.chasing) {
+            return false;
+        }
+        if (!(this.state == State.MOVE_EAST || this.state == State.MATCH_X || this.state == State.INIT_MOVE_TO_LANE)) {
+            this.stuckTicks = 0;
+            return false;
+        }
+        if (!isBlockedFront()) {
+            this.stuckTicks = 0;
+            return false;
+        }
+        if (noProgress) {
+            this.stuckTicks++;
+        } else {
+            this.stuckTicks = 0;
+        }
+        if (this.stuckTicks >= STUCK_TICKS) {
+            this.stuckTicks = 0;
+            this.unstuckRemaining = UNSTUCK_TURN_TICKS + UNSTUCK_MOVE_TICKS;
+            this.unstuckTurnRight = !this.unstuckTurnRight;
+            return true;
+        }
+        return false;
+    }
+
+    private void unstuckStep() {
+        if (this.unstuckRemaining > UNSTUCK_MOVE_TICKS) {
+            stepTurn(this.unstuckTurnRight ? Parameters.Direction.RIGHT : Parameters.Direction.LEFT);
+            return;
+        }
+        if (isBlockedFront()) {
+            stepTurn(this.unstuckTurnRight ? Parameters.Direction.RIGHT : Parameters.Direction.LEFT);
+            return;
+        }
+        this.isMoving = true;
+        move();
+    }
+
     private void broadcastPositionIfDue() {
         if (this.tick % POS_BROADCAST_INTERVAL != 0) {
             return;
         }
-        broadcast(MSG_POS + ":" + this.whoAmI + ":" + this.myX + ":" + this.tick);
+        broadcast(MSG_POS + ":" + this.whoAmI + ":" + this.myX + ":" + this.myY + ":" + this.tick);
     }
 
     private static double directionTo(double fromX, double fromY, double toX, double toY) {
@@ -330,8 +419,9 @@ public class TeamAsecondaryTest extends Brain {
     private void bypassStep() {
         if (this.bypassRemaining <= 0) {
             this.bypassRemaining = 8;
+            this.bypassTurnRight = !this.bypassTurnRight;
         }
-        stepTurn(Parameters.Direction.RIGHT);
+        stepTurn(this.bypassTurnRight ? Parameters.Direction.RIGHT : Parameters.Direction.LEFT);
         if (detectFront().getObjectType() == IFrontSensorResult.Types.NOTHING) {
             this.isMoving = true;
             move();
